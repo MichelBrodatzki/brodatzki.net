@@ -34,9 +34,9 @@
 
         scopes = "openid profile email groups";
         
-        auth_url = "https://brodatzki.id/ui/oauth2";
-        token_url = "https://brodatzki.id/oauth2/token";
-        api_url = "https://brodatzki.id/oauth2/openid/grafana/userinfo";
+        auth_url = "https://core.brodatzki.id/ui/oauth2";
+        token_url = "https://core.brodatzki.id/oauth2/token";
+        api_url = "https://core.brodatzki.id/oauth2/openid/grafana/userinfo";
 
         use_pkce = true;
         use_refresh_token = true;
