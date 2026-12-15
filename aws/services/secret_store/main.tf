@@ -30,6 +30,7 @@ data "aws_iam_policy_document" "ka1_oidc_workload_assume_role" {
         "system:serviceaccount:vikunja:vikunja-secrets-sa",
         "system:serviceaccount:affine:affine-secrets-sa",
         "system:serviceaccount:monitoring:monitoring-secrets-sa",
+        "system:serviceaccount:monatsabrechnung:monatsabrechnung-secrets-sa"
       ]
     }
   }
