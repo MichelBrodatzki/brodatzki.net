@@ -1,4 +1,41 @@
 apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: monatsabrechnung-secrets-sa
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::891920435804:role/ka1-k8s-secrets-readonly
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: monatsabrechnung-secretstore
+spec:
+  provider:
+    aws:
+      service: ParameterStore
+      region: eu-central-1
+      auth:
+        jwt:
+          serviceAccountRef:
+            name: monatsabrechnung-secrets-sa
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: externalsecret-monatsabrechnung
+spec:
+  refreshPolicy: CreatedOnce
+  secretStoreRef:
+    name: monatsabrechnung-secretstore
+    kind: SecretStore
+  target:
+    name: secret-monatsabrechnung
+  data:
+    - secretKey: actual_budget_budgets
+      remoteRef:
+        key: /ka1/monatsabrechnung/actual_budget_budgets
+---
+apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: monatsabrechnung-data-pvc
@@ -61,6 +98,14 @@ spec:
             - name: monatsabrechnung-data
               mountPath: /data
           imagePullPolicy: Always
+          env:
+            - name: ACTUAL_SERVER_URL
+              value: https://actualbudget.ka1.brodatzki.net/
+            - name: ACTUAL_BUDGETS_JSON
+              valueFrom:
+                secretKeyRef:
+                  name: secret-monatsabrechnung
+                  key: actual_budget_budgets
       volumes:
         - name: monatsabrechnung-data
           persistentVolumeClaim:
