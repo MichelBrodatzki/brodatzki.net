@@ -1,0 +1,72 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: externalsecret-homebox-cnpg
+spec:
+  refreshPolicy: CreatedOnce
+  secretStoreRef:
+    name: homebox-secretstore
+    kind: SecretStore
+  target:
+    name: secret-homebox-cnpg
+  data:
+    - secretKey: ACCESS_KEY_ID
+      remoteRef:
+        key: /ka1/homebox/cnpg/key_id
+    - secretKey: ACCESS_SECRET_KEY
+      remoteRef:
+        key: /ka1/homebox/cnpg/secret_key
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: homebox-backup-store
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  retentionPolicy: "14d"
+  configuration:
+    destinationPath: s3://brodatzkinet-ka1/cnpg/homebox-20261225-1
+    endpointURL: https://s3.eu-central-003.backblazeb2.com
+    s3Credentials:
+      accessKeyId:
+        name: secret-homebox-cnpg
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: secret-homebox-cnpg
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: cluster-homebox
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.4-system-trixie
+  instances: 1
+  storage:
+    size: 8Gi
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: homebox-backup-store
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: cluster-homebox-daily
+spec:
+  schedule: '0 0 3 * * *'
+  backupOwnerReference: self
+  cluster:
+    name: cluster-homebox
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

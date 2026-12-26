@@ -1,0 +1,186 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: homebox-secrets-sa
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::891920435804:role/ka1-k8s-secrets-readonly
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: homebox-secretstore
+spec:
+  provider:
+    aws:
+      service: ParameterStore
+      region: eu-central-1
+      auth:
+        jwt:
+          serviceAccountRef:
+            name: homebox-secrets-sa
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: externalsecret-homebox
+spec:
+  refreshPolicy: CreatedOnce
+  secretStoreRef:
+    name: homebox-secretstore
+    kind: SecretStore
+  target:
+    name: secret-homebox
+  data:
+    - secretKey: api_key_pepper
+      remoteRef:
+        key: /ka1/homebox/api_key_pepper
+    - secretKey: issuer
+      remoteRef:
+        key: /ka1/homebox/oidc/issuer
+    - secretKey: client_id
+      remoteRef:
+        key: /ka1/homebox/oidc/client_id
+    - secretKey: client_secret
+      remoteRef:
+        key: /ka1/homebox/oidc/client_secret
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: homebox-data-pvc
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 8Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: homebox
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 7745
+      targetPort: http
+  selector:
+    app: homebox
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: homebox
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: homebox
+  template:
+    metadata:
+      labels:
+        app: homebox
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: homebox
+          image: ghcr.io/sysadminsmedia/homebox:0.27.1-rootless
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: http
+              containerPort: 7745
+          volumeMounts:
+            - name: homebox-data
+              mountPath: /data
+          resources:
+            requests:
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /api/v1/status
+              port: http
+            timeoutSeconds: 5
+          env:
+            - name: TZ
+              value: Europe/Berlin
+            - name: HBOX_OPTIONS_HOSTNAME
+              value: homebox.ka1.brodatzki.net
+            - name: HBOX_OPTIONS_TRUST_PROXY
+              value: 'true'
+            - name: HBOX_AUTH_API_KEY_PEPPER
+              valueFrom:
+                secretKeyRef:
+                  name: secret-homebox
+                  key: api_key_pepper
+            - name: HBOX_DATABASE_DRIVER
+              value: postgres
+            - name: HBOX_DATABASE_PORT
+              value: '5432'
+            - name: HBOX_DATABASE_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: cluster-homebox-app
+                  key: host
+            - name: HBOX_DATABASE_DATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: cluster-homebox-app
+                  key: dbname
+            - name: HBOX_DATABASE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: cluster-homebox-app
+                  key: username
+            - name: HBOX_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: cluster-homebox-app
+                  key: password
+            - name: HBOX_OPTIONS_ALLOW_LOCAL_LOGIN
+              value: 'false'
+            - name: HBOX_OPTIONS_ALLOW_REGISTRATION
+              value: 'false'
+            - name: HBOX_OIDC_ENABLED
+              value: 'true'
+            - name: HBOX_OIDC_BUTTON_TEXT
+              value: Brodatzki ID
+            - name: HBOX_OIDC_ISSUER_URL
+              valueFrom:
+                secretKeyRef:
+                  name: secret-homebox
+                  key: issuer
+            - name: HBOX_OIDC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: secret-homebox
+                  key: client_id
+            - name: HBOX_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: secret-homebox
+                  key: client_secret
+            - name: HBOX_OIDC_SCOPE
+              value: openid profile email
+      volumes:
+        - name: homebox-data
+          persistentVolumeClaim:
+            claimName: homebox-data-pvc
